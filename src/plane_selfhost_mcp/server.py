@@ -1,0 +1,221 @@
+"""MCP server exposing Plane tools for stdio/local usage."""
+
+import asyncio
+import json
+
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
+from mcp.types import TextContent, Tool
+
+from plane_selfhost_mcp.client import PlaneClient
+from plane_selfhost_mcp.config import Config, load_config
+
+
+def create_mcp_server(client: PlaneClient) -> Server:
+    server = Server("plane-selfhost-mcp")
+
+    @server.list_tools()
+    async def list_tools() -> list[Tool]:
+        return [
+            Tool(
+                name="get_user_me",
+                description="Return the currently authenticated Plane user.",
+                inputSchema={"type": "object", "properties": {}},
+            ),
+            Tool(
+                name="list_projects",
+                description="List all projects in the configured Plane workspace.",
+                inputSchema={"type": "object", "properties": {}},
+            ),
+            Tool(
+                name="list_project_issues",
+                description="List issues for a given project.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_id": {
+                            "type": "string",
+                            "description": "Plane project UUID or identifier.",
+                        },
+                    },
+                    "required": ["project_id"],
+                },
+            ),
+            Tool(
+                name="create_issue",
+                description="Create a new issue inside a project.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_id": {
+                            "type": "string",
+                            "description": "Plane project UUID or identifier.",
+                        },
+                        "name": {"type": "string", "description": "Issue title."},
+                        "description_html": {
+                            "type": "string",
+                            "description": "Optional HTML description.",
+                        },
+                        "priority": {
+                            "type": "string",
+                            "description": "Optional priority (e.g. urgent, high, medium, low).",
+                        },
+                        "state": {
+                            "type": "string",
+                            "description": "Optional state UUID to assign.",
+                        },
+                    },
+                    "required": ["project_id", "name"],
+                },
+            ),
+            Tool(
+                name="update_issue",
+                description="Update mutable fields of an existing issue.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_id": {
+                            "type": "string",
+                            "description": "Plane project UUID or identifier.",
+                        },
+                        "issue_id": {
+                            "type": "string",
+                            "description": "Plane issue UUID or identifier.",
+                        },
+                        "name": {"type": "string"},
+                        "description_html": {"type": "string"},
+                        "priority": {"type": "string"},
+                        "state": {"type": "string"},
+                        "labels": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                        "assignees": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                        "target_date": {
+                            "type": "string",
+                            "description": "ISO date string, e.g. 2026-07-03.",
+                        },
+                    },
+                    "required": ["project_id", "issue_id"],
+                },
+            ),
+            Tool(
+                name="add_issue_comment",
+                description="Add a comment to an issue.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_id": {
+                            "type": "string",
+                            "description": "Plane project UUID or identifier.",
+                        },
+                        "issue_id": {
+                            "type": "string",
+                            "description": "Plane issue UUID or identifier.",
+                        },
+                        "comment_html": {
+                            "type": "string",
+                            "description": "HTML comment body.",
+                        },
+                    },
+                    "required": ["project_id", "issue_id", "comment_html"],
+                },
+            ),
+            Tool(
+                name="list_states",
+                description="List workflow states for a project.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_id": {
+                            "type": "string",
+                            "description": "Plane project UUID or identifier.",
+                        },
+                    },
+                    "required": ["project_id"],
+                },
+            ),
+        ]
+
+    @server.call_tool()
+    async def call_tool(name: str, arguments: dict | None) -> list[TextContent]:
+        args = arguments or {}
+        try:
+            if name == "get_user_me":
+                result = await client.get_user_me()
+            elif name == "list_projects":
+                result = await client.list_projects()
+            elif name == "list_project_issues":
+                result = await client.list_project_issues(args["project_id"])
+            elif name == "create_issue":
+                result = await client.create_issue(
+                    project_id=args["project_id"],
+                    name=args["name"],
+                    description_html=args.get("description_html"),
+                    priority=args.get("priority"),
+                    state=args.get("state"),
+                )
+            elif name == "update_issue":
+                result = await client.update_issue(
+                    project_id=args["project_id"],
+                    issue_id=args["issue_id"],
+                    name=args.get("name"),
+                    description_html=args.get("description_html"),
+                    priority=args.get("priority"),
+                    state=args.get("state"),
+                    labels=args.get("labels"),
+                    assignees=args.get("assignees"),
+                    target_date=args.get("target_date"),
+                )
+            elif name == "add_issue_comment":
+                result = await client.add_issue_comment(
+                    project_id=args["project_id"],
+                    issue_id=args["issue_id"],
+                    comment_html=args["comment_html"],
+                )
+            elif name == "list_states":
+                result = await client.list_states(args["project_id"])
+            else:
+                raise ValueError(f"Unknown tool: {name}")
+        except Exception as exc:  # noqa: BLE001
+            return [
+                TextContent(
+                    type="text",
+                    text=json.dumps({"ok": False, "error": str(exc)}),
+                )
+            ]
+
+        return [
+            TextContent(
+                type="text",
+                text=json.dumps({"ok": True, "data": result}, default=str),
+            )
+        ]
+
+    return server
+
+
+async def amain() -> None:
+    config = load_config()
+    client = PlaneClient(config)
+    try:
+        server = create_mcp_server(client)
+        async with stdio_server() as (read_stream, write_stream):
+            await server.run(
+                read_stream,
+                write_stream,
+                server.create_initialization_options(),
+            )
+    finally:
+        await client.close()
+
+
+def main() -> None:
+    asyncio.run(amain())
+
+
+if __name__ == "__main__":
+    main()
