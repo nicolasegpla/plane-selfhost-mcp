@@ -42,6 +42,39 @@ def create_mcp_server(client: PlaneClient) -> Server:
                 },
             ),
             Tool(
+                name="list_project_labels",
+                description="List labels for a given project.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_id": {
+                            "type": "string",
+                            "description": "Plane project UUID or identifier.",
+                        },
+                    },
+                    "required": ["project_id"],
+                },
+            ),
+            Tool(
+                name="create_project_label",
+                description="Create a new label inside a project.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_id": {
+                            "type": "string",
+                            "description": "Plane project UUID or identifier.",
+                        },
+                        "name": {"type": "string", "description": "Label name."},
+                        "color": {
+                            "type": "string",
+                            "description": "Optional label color, e.g. #4F46E5.",
+                        },
+                    },
+                    "required": ["project_id", "name"],
+                },
+            ),
+            Tool(
                 name="create_issue",
                 description="Create a new issue inside a project.",
                 inputSchema={
@@ -63,6 +96,11 @@ def create_mcp_server(client: PlaneClient) -> Server:
                         "state": {
                             "type": "string",
                             "description": "Optional state UUID to assign.",
+                        },
+                        "labels": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Optional project label UUIDs or names. Names are resolved to existing label UUIDs before sending to Plane.",
                         },
                     },
                     "required": ["project_id", "name"],
@@ -89,6 +127,7 @@ def create_mcp_server(client: PlaneClient) -> Server:
                         "labels": {
                             "type": "array",
                             "items": {"type": "string"},
+                            "description": "Optional project label UUIDs or names. Names are resolved to existing label UUIDs before sending to Plane.",
                         },
                         "assignees": {
                             "type": "array",
@@ -150,6 +189,14 @@ def create_mcp_server(client: PlaneClient) -> Server:
                 result = await client.list_projects()
             elif name == "list_project_issues":
                 result = await client.list_project_issues(args["project_id"])
+            elif name == "list_project_labels":
+                result = await client.list_project_labels(args["project_id"])
+            elif name == "create_project_label":
+                result = await client.create_project_label(
+                    project_id=args["project_id"],
+                    name=args["name"],
+                    color=args.get("color"),
+                )
             elif name == "create_issue":
                 result = await client.create_issue(
                     project_id=args["project_id"],
@@ -157,6 +204,7 @@ def create_mcp_server(client: PlaneClient) -> Server:
                     description_html=args.get("description_html"),
                     priority=args.get("priority"),
                     state=args.get("state"),
+                    labels=args.get("labels"),
                 )
             elif name == "update_issue":
                 result = await client.update_issue(

@@ -101,6 +101,7 @@ issue = await client.create_issue(
     project_id="your-project-id",
     name="Fix login redirect",
     description_html="<p>After OAuth, users land on 404 instead of dashboard.</p>",
+    labels=["Bug", "Frontend"],
 )
 print(issue)
 ```
@@ -113,9 +114,59 @@ print(issue)
 
 **Tip:** use `description_html` for rich text. Plain text is accepted, but HTML preserves formatting.
 
+**Label behavior:** `labels` may contain existing project label UUIDs or existing project label names. This MCP resolves names to UUIDs before sending the request to Plane.
+
 ---
 
-## 5. Move an issue to done
+## 5. List project labels
+
+Use this before assigning labels by name, or when you need the exact label UUID.
+
+### Direct Python
+
+```python
+labels = await client.list_project_labels(project_id="your-project-id")
+print(labels)
+```
+
+### OpenCode command
+
+```text
+/plane list labels for <project-name>
+```
+
+**What to capture:** either the label `id` or the exact label `name`.
+
+---
+
+## 6. Create a project label
+
+Create the label explicitly if it does not already exist.
+
+### Direct Python
+
+```python
+label = await client.create_project_label(
+    project_id="your-project-id",
+    name="Frontend",
+    color="#2563EB",
+)
+print(label)
+```
+
+### OpenCode command
+
+```text
+/plane create label "Frontend" in <project-name> with color #2563EB
+```
+
+**Deterministic rule:** issue create/update tools do **not** auto-create missing labels. If a label name does not exist, the MCP returns a clear error and you must create it first.
+
+**Verified behavior:** after restarting OpenCode so the MCP reloaded the updated tool schema, we verified live issue creation with labels against the self-hosted Plane instance.
+
+---
+
+## 7. Move an issue to done
 
 ### Step 1: resolve the issue ID
 
@@ -156,7 +207,7 @@ print(updated)
 
 ---
 
-## 6. Add a comment
+## 8. Add a comment
 
 ### Direct Python
 
@@ -188,6 +239,8 @@ print(comment)
 | `403 Forbidden` | Credentials invalid or workspace mismatch | Rotate the API key; confirm workspace slug |
 | `Project not found` | Wrong workspace slug or stale `project_id` | Run `list_projects` and use the returned `id` |
 | `State not found` | Invented state slug or wrong project | Run `list_states` for the target project |
+| `Label 'X' does not exist in project ...` | Tried to assign a label name that is not defined in the project | Run `list_project_labels` or `create_project_label` first |
+| `Label 'X' is ambiguous in project ...` | Multiple labels only differ by case | Use the label UUID instead of the name |
 | `ok: false` with detail | Plane rejected the payload | Read the `error` field; usually a missing required field |
 
 ### Quick diagnostic script
@@ -218,6 +271,8 @@ If this script succeeds but OpenCode fails, the problem is almost always the MCP
 ## Operational rules
 
 - Do **not** invent `project_id`, `issue_id`, or state values. Resolve them from live responses.
+- Labels in `create_issue` and `update_issue` must already exist in the target project.
+- Label names are resolved to UUIDs before the issue request is sent.
 - Use `description_html` and `comment_html` for rich text fields.
 - Self-hosted Plane expects `X-API-Key` auth; bearer tokens will fail.
 - Treat a response as successful only when `ok: true`.

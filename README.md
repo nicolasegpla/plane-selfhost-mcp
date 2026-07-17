@@ -8,7 +8,7 @@ This project exists because the official Plane MCP flow did not work reliably ag
 
 - Connects to a self-hosted Plane workspace with `X-API-Key`
 - Exposes Plane operations as MCP tools over stdio
-- Supports project discovery, issue listing, issue creation, issue updates, comments, and workflow state lookup
+- Supports project discovery, issue listing, issue creation, issue updates, comments, workflow state lookup, and project label management
 - Works with OpenCode through a local MCP server entry such as `plane-selfhost`
 
 ## Why it was created
@@ -124,8 +124,10 @@ After updating OpenCode config, restart OpenCode. MCP config is not hot-reloaded
 | `get_user_me` | Returns the authenticated Plane user | Verify auth/config works |
 | `list_projects` | Lists projects in the configured workspace | Resolve a target project before issue work |
 | `list_project_issues` | Lists issues for a project | Find an issue before updating it |
+| `list_project_labels` | Lists labels for a project | Resolve label IDs or inspect available labels |
+| `create_project_label` | Creates a label in a project | Add a new label before assigning it to issues |
 | `create_issue` | Creates a new issue | Add a task/bug/story in Plane |
-| `update_issue` | Updates issue fields | Move states, rename, reprioritize, assign |
+| `update_issue` | Updates issue fields | Move states, rename, reprioritize, assign, relabel |
 | `add_issue_comment` | Adds an HTML comment to an issue | Leave progress notes or audit comments |
 | `list_states` | Lists workflow states for a project | Resolve initial/done state IDs before transitions |
 
@@ -136,12 +138,16 @@ This MCP is intentionally simple. The safest usage flow is:
 1. Call `get_user_me` to prove the connection.
 2. Call `list_projects` to resolve the target `project_id`.
 3. If the action depends on workflow placement, call `list_states`.
-4. Create or update issues only after resolving IDs from live responses.
-5. Treat responses as successful only when the MCP payload returns `ok: true`.
+4. For labels, call `list_project_labels` first or create them with `create_project_label`.
+5. Create or update issues only after resolving IDs from live responses.
+6. Treat responses as successful only when the MCP payload returns `ok: true`.
 
 ### Important operational rules
 
 - Do **not** invent `project_id`, `issue_id`, or `state` values.
+- Label assignment accepts existing label UUIDs or names, but names are resolved against the project's existing labels before the request is sent.
+- Missing label names are rejected locally with a clear error. Issue tools do **not** auto-create labels.
+- Use `create_project_label` explicitly when you want to create a new label.
 - Use `description_html` and `comment_html` for rich text fields.
 - Self-hosted Plane in this setup expects `X-API-Key`, not bearer auth.
 - If auth fails, debug credentials first; do not assume the API path is wrong.
@@ -211,6 +217,31 @@ Expected result:
 
 - `get_user_me` returns the authenticated user
 - `list_projects` returns workspace projects
+
+## Label workflow
+
+Plane issue mutations expect label UUIDs, but this MCP now resolves existing project label names for you before sending the API request.
+
+Deterministic behavior:
+
+- `create_issue` and `update_issue` accept `labels` as a list of existing label UUIDs and/or existing label names.
+- Name resolution checks the target project's labels first.
+- Exact name matches win first.
+- If only one case-insensitive match exists, it is accepted.
+- If a name does not exist, the MCP fails before sending the issue mutation.
+- If case-insensitive matching is ambiguous, the MCP fails and tells you to use a UUID.
+- Labels are only created through `create_project_label`.
+
+Example flow:
+
+1. Call `list_project_labels` for the target project.
+2. If the label is missing, call `create_project_label`.
+3. Call `create_issue` or `update_issue` with either the label UUID or the label name.
+
+Live verification status:
+
+- After restarting OpenCode so it reloaded the MCP config, we verified live MCP issue creation with labels against the self-hosted Plane instance.
+- The successful path was: restart OpenCode -> resolve the project -> ensure the label already exists (or create it first) -> call `create_issue` with label names.
 
 ## Development
 
