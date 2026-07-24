@@ -8,7 +8,8 @@ This project exists because the official Plane MCP flow did not work reliably ag
 
 - Connects to a self-hosted Plane workspace with `X-API-Key`
 - Exposes Plane operations as MCP tools over stdio
-- Supports project discovery, issue listing, issue creation, issue updates, project page listing/creation/updates, parent-child hierarchy updates, comments, workflow state lookup, and project label management
+- Supports project discovery, issue listing, issue creation, issue updates, parent-child hierarchy updates, comments, workflow state lookup, and project label management
+- Includes experimental/diagnostic project page tools for Plane editions/builds that expose API-key-compatible Pages endpoints
 - Works with OpenCode through a local MCP server entry such as `plane-selfhost`
 
 ## Why it was created
@@ -125,9 +126,9 @@ After updating OpenCode config, restart OpenCode. MCP config is not hot-reloaded
 | `list_projects` | Lists projects in the configured workspace | Resolve a target project before issue work |
 | `list_project_issues` | Lists issues for a project | Find an issue before updating it |
 | `list_project_labels` | Lists labels for a project | Resolve label IDs or inspect available labels |
-| `list_project_pages` | Lists pages for a project | Find project pages, optionally filtered by type/search |
-| `create_project_page` | Creates a page in a project | Add rich project documentation with `description_html` |
-| `update_project_page` | Updates page fields | Edit page title, body, access, color, or locked state |
+| `list_project_pages` | Experimentally lists pages for a project when the Plane edition/build exposes API-key-compatible Pages endpoints | Diagnose page endpoint availability or inspect pages on supported builds |
+| `create_project_page` | Experimentally creates a page when the Plane edition/build exposes API-key-compatible Pages endpoints | Add rich project documentation only on supported builds |
+| `update_project_page` | Experimentally updates page fields when the Plane edition/build exposes API-key-compatible Pages endpoints | Edit page metadata only on supported builds |
 | `create_project_label` | Creates a label in a project | Add a new label before assigning it to issues |
 | `create_issue` | Creates a new issue | Add a task/bug/story in Plane |
 | `update_issue` | Updates issue fields | Move states, rename, reprioritize, assign, relabel |
@@ -143,8 +144,8 @@ This MCP is intentionally simple. The safest usage flow is:
 2. Call `list_projects` to resolve the target `project_id`.
 3. If the action depends on workflow placement, call `list_states`.
 4. For labels, call `list_project_labels` first or create them with `create_project_label`.
-5. For pages, call `list_project_pages` before updating an existing page.
-6. Create or update issues and pages only after resolving IDs from live responses.
+5. For pages, first confirm your Plane edition/build exposes API-key-compatible Pages endpoints; on Plane Community v1.3.1, these tools are expected to fail diagnostically.
+6. Create or update issues and supported pages only after resolving IDs from live responses.
 7. Treat responses as successful only when the MCP payload returns `ok: true`.
 
 ### Important operational rules
@@ -154,9 +155,10 @@ This MCP is intentionally simple. The safest usage flow is:
 - Missing label names are rejected locally with a clear error. Issue tools do **not** auto-create labels.
 - Use `create_project_label` explicitly when you want to create a new label.
 - Use `description_html` and `comment_html` for rich text fields.
-- Page tools use this self-hosted Plane build's non-v1 project pages API under `/api/workspaces/{workspace_slug}/projects/{project_id}/pages/` and expose only minimal scalar fields: `name`, `description_html`, `access`, `color`, and `is_locked`. Existing project, issue, label, and state tools continue to use `/api/v1/workspaces/...` routes.
-- Live validation showed that this non-v1 project pages route can exist but still return `401 Unauthorized` when called with the same `X-API-Key` auth that works for public `/api/v1` routes. This likely means Plane requires a different auth mechanism for pages, such as session, JWT, cookie auth, or an API token with pages support. The MCP intentionally does not implement browser/session auth yet.
-- In the tested self-hosted `stable` backend, project pages are web-app/session-auth routes, not stable API-key routes. Keep page tools diagnostic-only for this build unless Plane exposes documented `/api/v1` pages support with `X-API-Key` or an official bearer/service-token contract.
+- Plane Community v1.3.1 exposes project pages only through web-app/session-auth routes under `/api/workspaces/{workspace_slug}/projects/{project_id}/pages/`. As tested, API-key-compatible Pages API routes are not available in Community.
+- Page tools are experimental/diagnostic unless the target Plane edition/build exposes API-key-compatible Pages endpoints. On Community v1.3.1, they are expected to fail diagnostically rather than provide functional Pages support.
+- Existing project, issue, label, and state tools continue to use public `/api/v1/workspaces/...` routes with `X-API-Key`.
+- External Pages API access with API-key authentication appears to be Commercial/Cloud functionality, not Plane Community behavior. The MCP intentionally does not implement browser/session auth.
 - Use `set_issue_parent` for parent-child hierarchy only. It calls Plane's work-items API with `parent`; it does not create dependency relations such as blocking or blocked-by.
 - Self-hosted Plane in this setup expects `X-API-Key`, not bearer auth.
 - If auth fails, debug credentials first; do not assume the API path is wrong.

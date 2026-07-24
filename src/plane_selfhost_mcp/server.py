@@ -57,7 +57,11 @@ def create_mcp_server(client: PlaneClient) -> Server:
             ),
             Tool(
                 name="list_project_pages",
-                description="List pages for a given project.",
+                description=(
+                    "List pages for a given project. Requires a Plane edition/build "
+                    "with API-key-compatible Pages support; expected to fail "
+                    "diagnostically on Plane Community v1.3.1."
+                ),
                 inputSchema={
                     "type": "object",
                     "properties": {
@@ -89,7 +93,11 @@ def create_mcp_server(client: PlaneClient) -> Server:
             ),
             Tool(
                 name="create_project_page",
-                description="Create a new page inside a project.",
+                description=(
+                    "Create a new page inside a project. Requires a Plane edition/build "
+                    "with API-key-compatible Pages support; expected to fail "
+                    "diagnostically on Plane Community v1.3.1."
+                ),
                 inputSchema={
                     "type": "object",
                     "properties": {
@@ -120,7 +128,11 @@ def create_mcp_server(client: PlaneClient) -> Server:
             ),
             Tool(
                 name="update_project_page",
-                description="Update mutable fields of an existing project page.",
+                description=(
+                    "Update mutable fields of an existing project page. Requires a Plane "
+                    "edition/build with API-key-compatible Pages support; expected to fail "
+                    "diagnostically on Plane Community v1.3.1."
+                ),
                 inputSchema={
                     "type": "object",
                     "properties": {
