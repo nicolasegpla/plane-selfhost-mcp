@@ -8,7 +8,7 @@ This project exists because the official Plane MCP flow did not work reliably ag
 
 - Connects to a self-hosted Plane workspace with `X-API-Key`
 - Exposes Plane operations as MCP tools over stdio
-- Supports project discovery, issue listing, issue creation, issue updates, comments, workflow state lookup, and project label management
+- Supports project discovery, issue listing, issue creation, issue updates, project page listing/creation/updates, parent-child hierarchy updates, comments, workflow state lookup, and project label management
 - Works with OpenCode through a local MCP server entry such as `plane-selfhost`
 
 ## Why it was created
@@ -125,9 +125,13 @@ After updating OpenCode config, restart OpenCode. MCP config is not hot-reloaded
 | `list_projects` | Lists projects in the configured workspace | Resolve a target project before issue work |
 | `list_project_issues` | Lists issues for a project | Find an issue before updating it |
 | `list_project_labels` | Lists labels for a project | Resolve label IDs or inspect available labels |
+| `list_project_pages` | Lists pages for a project | Find project pages, optionally filtered by type/search |
+| `create_project_page` | Creates a page in a project | Add rich project documentation with `description_html` |
+| `update_project_page` | Updates page fields | Edit page title, body, access, color, or locked state |
 | `create_project_label` | Creates a label in a project | Add a new label before assigning it to issues |
 | `create_issue` | Creates a new issue | Add a task/bug/story in Plane |
 | `update_issue` | Updates issue fields | Move states, rename, reprioritize, assign, relabel |
+| `set_issue_parent` | Sets an issue's parent in Plane's hierarchy | Create parent-child issue/work-item structure, not dependencies |
 | `add_issue_comment` | Adds an HTML comment to an issue | Leave progress notes or audit comments |
 | `list_states` | Lists workflow states for a project | Resolve initial/done state IDs before transitions |
 
@@ -139,8 +143,9 @@ This MCP is intentionally simple. The safest usage flow is:
 2. Call `list_projects` to resolve the target `project_id`.
 3. If the action depends on workflow placement, call `list_states`.
 4. For labels, call `list_project_labels` first or create them with `create_project_label`.
-5. Create or update issues only after resolving IDs from live responses.
-6. Treat responses as successful only when the MCP payload returns `ok: true`.
+5. For pages, call `list_project_pages` before updating an existing page.
+6. Create or update issues and pages only after resolving IDs from live responses.
+7. Treat responses as successful only when the MCP payload returns `ok: true`.
 
 ### Important operational rules
 
@@ -149,6 +154,10 @@ This MCP is intentionally simple. The safest usage flow is:
 - Missing label names are rejected locally with a clear error. Issue tools do **not** auto-create labels.
 - Use `create_project_label` explicitly when you want to create a new label.
 - Use `description_html` and `comment_html` for rich text fields.
+- Page tools use this self-hosted Plane build's non-v1 project pages API under `/api/workspaces/{workspace_slug}/projects/{project_id}/pages/` and expose only minimal scalar fields: `name`, `description_html`, `access`, `color`, and `is_locked`. Existing project, issue, label, and state tools continue to use `/api/v1/workspaces/...` routes.
+- Live validation showed that this non-v1 project pages route can exist but still return `401 Unauthorized` when called with the same `X-API-Key` auth that works for public `/api/v1` routes. This likely means Plane requires a different auth mechanism for pages, such as session, JWT, cookie auth, or an API token with pages support. The MCP intentionally does not implement browser/session auth yet.
+- In the tested self-hosted `stable` backend, project pages are web-app/session-auth routes, not stable API-key routes. Keep page tools diagnostic-only for this build unless Plane exposes documented `/api/v1` pages support with `X-API-Key` or an official bearer/service-token contract.
+- Use `set_issue_parent` for parent-child hierarchy only. It calls Plane's work-items API with `parent`; it does not create dependency relations such as blocking or blocked-by.
 - Self-hosted Plane in this setup expects `X-API-Key`, not bearer auth.
 - If auth fails, debug credentials first; do not assume the API path is wrong.
 
@@ -288,6 +297,10 @@ If you see a runtime error about missing `PLANE_BASE_URL`, `PLANE_API_KEY`, or `
 
 Plane received no credentials. Check whether `.env` exists in the project root, then check whether the MCP `env` block is actually being passed.
 
+For project page tools specifically, a `401 Unauthorized` response can also mean the route exists but Plane rejected the current `X-API-Key` auth for pages. The self-hosted pages endpoint may require session, JWT, cookie auth, or an API token with pages support. This MCP intentionally does not support browser/session auth yet.
+
+Current self-hosted `stable` finding: project pages are exposed through Plane's web-app/session-auth route family, not through the public API-key route family used by the rest of this MCP. Do not configure browser cookies or session tokens as a workaround unless Plane documents that auth flow as a stable automation contract.
+
 ### 403 Forbidden
 
 The credential reached Plane but the API key is invalid or lacks access.
@@ -295,6 +308,10 @@ The credential reached Plane but the API key is invalid or lacks access.
 ### Project not found
 
 Verify the workspace slug and call `list_projects` before attempting issue operations.
+
+### Project pages API returns 404
+
+If `list_project_pages`, `create_project_page`, or `update_project_page` returns 404 while project and issue tools work, verify that the self-hosted Plane pages routes are available under `/api/workspaces/{workspace_slug}/projects/{project_id}/pages/` rather than the v1 prefix. Existing project, issue, label, and state tools still use `/api/v1/workspaces/...`. Also confirm the API key includes `projects.pages:read` or `projects.pages:write`, because Plane may mask missing page scopes as 404.
 
 ## License
 

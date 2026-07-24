@@ -58,6 +58,98 @@ class PlaneClient:
         response.raise_for_status()
         return self._coerce_list_payload(response.json())
 
+    async def list_project_pages(
+        self,
+        project_id: str,
+        type: str | None = None,
+        search: str | None = None,
+        per_page: int | None = None,
+        cursor: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {}
+        if type is not None:
+            params["type"] = type
+        if search is not None:
+            params["search"] = search
+        if per_page is not None:
+            params["per_page"] = per_page
+        if cursor is not None:
+            params["cursor"] = cursor
+
+        response = await self._client.get(
+            f"/api/workspaces/{self._config.workspace_slug}/projects/{project_id}/pages/",
+            params=params,
+        )
+        self._raise_for_project_page_status(
+            response,
+            tool_name="list_project_pages",
+            required_scope="projects.pages:read",
+        )
+        return self._coerce_list_payload(response.json())
+
+    async def create_project_page(
+        self,
+        project_id: str,
+        name: str,
+        description_html: str | None = None,
+        access: int | None = None,
+        color: str | None = None,
+        is_locked: bool | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"name": name}
+        if description_html is not None:
+            body["description_html"] = description_html
+        if access is not None:
+            body["access"] = access
+        if color is not None:
+            body["color"] = color
+        if is_locked is not None:
+            body["is_locked"] = is_locked
+
+        response = await self._client.post(
+            f"/api/workspaces/{self._config.workspace_slug}/projects/{project_id}/pages/",
+            json=body,
+        )
+        self._raise_for_project_page_status(
+            response,
+            tool_name="create_project_page",
+            required_scope="projects.pages:write",
+        )
+        return response.json()
+
+    async def update_project_page(
+        self,
+        project_id: str,
+        page_id: str,
+        name: str | None = None,
+        description_html: str | None = None,
+        access: int | None = None,
+        color: str | None = None,
+        is_locked: bool | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if name is not None:
+            body["name"] = name
+        if description_html is not None:
+            body["description_html"] = description_html
+        if access is not None:
+            body["access"] = access
+        if color is not None:
+            body["color"] = color
+        if is_locked is not None:
+            body["is_locked"] = is_locked
+
+        response = await self._client.patch(
+            f"/api/workspaces/{self._config.workspace_slug}/projects/{project_id}/pages/{page_id}/",
+            json=body,
+        )
+        self._raise_for_project_page_status(
+            response,
+            tool_name="update_project_page",
+            required_scope="projects.pages:write",
+        )
+        return response.json()
+
     async def create_project_label(
         self,
         project_id: str,
@@ -132,6 +224,19 @@ class PlaneClient:
         response = await self._client.patch(
             f"/api/v1/workspaces/{self._config.workspace_slug}/projects/{project_id}/issues/{issue_id}/",
             json=body,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def set_issue_parent(
+        self,
+        project_id: str,
+        child_issue_id: str,
+        parent_issue_id: str,
+    ) -> dict[str, Any]:
+        response = await self._client.patch(
+            f"/api/v1/workspaces/{self._config.workspace_slug}/projects/{project_id}/work-items/{child_issue_id}/",
+            json={"parent": parent_issue_id},
         )
         response.raise_for_status()
         return response.json()
@@ -218,3 +323,34 @@ class PlaneClient:
         if isinstance(payload, list):
             return payload
         return []
+
+    @staticmethod
+    def _raise_for_project_page_status(
+        response: httpx.Response, tool_name: str, required_scope: str
+    ) -> None:
+        if response.status_code == 401:
+            raise httpx.HTTPStatusError(
+                "Plane project pages API returned 401 for "
+                f"{tool_name}. The route exists, but Plane rejected the current "
+                "X-API-Key authentication for this project pages endpoint. This "
+                "self-hosted pages route may require a different authentication "
+                "mechanism, such as session, JWT, cookie auth, or an API token "
+                f"with pages support. Required scope: {required_scope}.",
+                request=response.request,
+                response=response,
+            )
+
+        if response.status_code != 404:
+            response.raise_for_status()
+            return
+
+        raise httpx.HTTPStatusError(
+            "Plane project pages API returned 404 for "
+            f"{tool_name}. This usually means the Plane build/version does not "
+            "expose the self-hosted project pages route under /api/workspaces/, "
+            "or the API key lacks "
+            f"{required_scope} and Plane is masking that as 404. Verify pages "
+            "API availability and API key scopes on the self-hosted Plane instance.",
+            request=response.request,
+            response=response,
+        )
